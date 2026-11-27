@@ -38,8 +38,9 @@ from .errors import (
 )
 from .uploads import StorageUnreachable
 from .writes import WriteResult
+from .modelling import DownloadHashMismatch
 
-__version__ = "0.3.8"
+__version__ = "0.3.9"
 
 __all__ = [
     "Client", "PROTOCOL_VERSION", "ProtocolVersionMismatch",
@@ -52,6 +53,6 @@ __all__ = [
     "DatasetFileChanged", "DatasetAlreadyWritten", "DatasetBusy", "DatasetInProgress",
     "DatasetRowsBusy", "DatasetWriteFailed", "DatasetProjectBusy", "DatasetInterrupted",
     "DatasetJobFailed", "WriteForbidden", "WritesSwitchedOff", "UndoNeedsCompanyReach",
-    "BatchTooLarge",
+    "BatchTooLarge", "DownloadHashMismatch",
     "__version__",
 ]

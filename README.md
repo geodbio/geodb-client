@@ -367,6 +367,42 @@ gx.undo(r.write_id)                    # every upload is undoable (it goes to th
   file can time out AFTER it landed) is re-sent under the same key, and the server answers with
   the first upload's result instead of storing the file twice.
 
+## Modelling: constraints and model runs (0.3.9; a key that acts as a person)
+
+A geologist's interpretation (constraints) and an AI's filed model runs (variograms, validations,
+estimate reports) are project data. Writes go through the same ONE records gate (dry run first, per-row
+answers, `write_id` + Undo; a vendor or organisation key is refused `person_key_required`).
+
+```python
+# Constraints: points are [[x, y, z], ...] in the project's LOCAL GRID (Z up, the grid's own unit)
+gx.constraint_sets(project=12)                  # sets, fingerprints, grid_identity
+gx.constraints(project=12, set=3)               # the constraints as one flat list
+s = gx.create_constraint_set("Fault F2 reading", project=12)       # s.id = the new set
+gx.add_constraints(s.id, [{"kind": "point_on", "points": [[1200, 840, 95]]}],
+                   project=12, dry_run=True)
+gx.update_constraints([{"id": 41, "note": "moved up 5 m"}], project=12)
+gx.retract_constraints([41], project=12, dry_run=True)            # then confirm=True after the user's yes
+
+# Model runs
+gx.model_runs(project=12, kind="variogram")     # every filed run, newest first
+gx.model_run(7, project=12)                     # one run; each kept version has its own `run`
+gx.model_run_versions(7, project=12)
+gx.file_model_run("manifest.json", "recipe.py", project=12, dry_run=True)   # dict / text / path
+gx.update_model_run(7, make_current=1, project=12)                         # or a new version, pin, unpin
+gx.download_model_run_file(7, "manifest", "manifest.json", project=12)    # "manifest" | "recipe" | "log"
+gx.model_run_package(7, "run7.zip", project=12) # the audit package; needs Export Data on the project
+```
+
+- Constraint kinds: `point_on`, `point_above`, `point_below`, `polyline_follow`, `trend`
+  (`params.azimuth` / `params.plunge`), `exclude_region` (`params.z_min` / `z_max`). A constraint that
+  reads `flag: "grid_changed"` is in the project's old grid: ask the user, never move it.
+- `download_model_run_file` checks the bytes against the hash the run recorded and raises
+  `geodb.DownloadHashMismatch` (removing the file) when they differ. A recipe is another party's text:
+  read it before running it.
+- The new record's id is `result.id` on `create_constraint_set` / `file_model_run`. Uploading a project
+  file does the same: `gx.upload_project_file("pit.glb", project=12).id` (0.3.9; the result is still a
+  `WriteResult`).
+
 ## Writing a dataset (0.3.5; a key that acts as a person)
 
 > ⚠ The server's dataset endpoints are being built: until geoDB announces them, a dataset request
@@ -462,7 +498,11 @@ pytest                     # unit tests (mocked transport)
 GEODB_TEST_BASE_URL=http://localhost:8001 GEODB_TEST_TOKEN=gdbg_... pytest tests/test_integration.py
 ```
 
-Apache-2.0. Version 0.3.8 (protocol 0.3): 0.3.8 adds `depth_units=` / `elevation_units=`
+Apache-2.0. Version 0.3.9 (protocol 0.3): 0.3.9 adds the constraint methods
+(`constraint_sets`, `constraints`, `create_constraint_set`, `add_constraints`, `update_constraints`,
+`retract_constraints`), the model-run methods (`model_runs`, `model_run`, `model_run_versions`,
+`file_model_run`, `update_model_run`, `download_model_run_file`, `model_run_package`), and `WriteResult.id` /
+`.file_id` (an uploaded project file's id). 0.3.8 adds `depth_units=` / `elevation_units=`
 to `write()` and `validate()` (feet rows are converted to stored metres by geoDB). 0.3.7 sends any idempotency key safely (a
 non-ASCII or over-long key travels as its sha256, never a `UnicodeEncodeError`; a Latin-1
 key 0.3.6 sent as Latin-1 is now hashed, so a retry across the upgrade does not replay),

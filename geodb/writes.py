@@ -282,6 +282,24 @@ class WriteResult:
         return self.body.get("write_id")
 
     @property
+    def id(self):
+        """The id of the record this write made or changed (the FIRST row that
+        landed): a project file's after ``upload_project_file``, a constraint
+        set's after ``create_constraint_set``, a model run's after
+        ``file_model_run``. None for a dry run or when nothing landed. Read
+        ``rows[i]["id"]`` for a write of several records."""
+        for row in self.rows:
+            if row.get("status") in LANDED:
+                found = row.get("id")
+                if found is None and isinstance(row.get("result"), dict):
+                    found = row["result"].get("id")
+                if found is not None:
+                    return found
+        return None
+
+    file_id = id          # the upload reading: ``upload_project_file(...).file_id``
+
+    @property
     def intent(self):
         return self.body.get("intent")
 

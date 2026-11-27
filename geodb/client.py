@@ -23,6 +23,7 @@ from .errors import (AuthError, BatchTooLarge, GeodbError, NotFoundError, APIErr
                      ExportConcurrency, ExportError, ExportInterrupted, ProtocolVersionMismatch,
                      Throttled, WriteRefused, error_for, write_refused_for)
 from .datasets import DatasetsMixin
+from .modelling import ModellingMixin
 from .uploads import UploadsMixin
 from .writes import (WriteResult, batch_rows, idempotency_header, merge_batch_answers,
                      rows_from)
@@ -509,7 +510,7 @@ class ExportJob:
         return self._client._download(url, path, chunk_size=chunk_size)
 
 
-class Client(UploadsMixin, DatasetsMixin):
+class Client(UploadsMixin, DatasetsMixin, ModellingMixin):
     """A grant-scoped geoDB protocol client.
 
     Args:
@@ -651,7 +652,7 @@ class Client(UploadsMixin, DatasetsMixin):
             return resp.json()
         return {}
 
-    def _download(self, url, path, chunk_size=1 << 20, *, records=False):
+    def _download(self, url, path, chunk_size=1 << 20, *, records=False, typed=False):
         # The first hop is the authenticated asset/export redirect endpoint. Do
         # NOT auto-follow: the 302 Location is a self-authenticating URL (a
         # short-lived signed blob URL in prod, or a dev media URL) and the grant
@@ -662,6 +663,8 @@ class Client(UploadsMixin, DatasetsMixin):
                                  allow_redirects=False, timeout=self.timeout)
         if records and resp.status_code in (401, 403):
             raise self._refused(resp, records=True)          # the API's own refusal, typed
+        if typed and resp.status_code >= 400:
+            raise self._refused(resp)                        # any refusal, as its typed exception
         if resp.status_code in (301, 302, 303, 307, 308):
             target = resp.headers.get("Location")
             if not target:

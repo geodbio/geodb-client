@@ -9,7 +9,8 @@ acts as a person (the user's own connected AI) and may write records.
                        attach_to={"model": "Certificate", "id": 412})  # on its certificate
     gx.upload_photo("outcrop.jpg", project=12, category="GN")
     gx.attach_drill_box_image(box_id=88, path="DH-7_box3.jpg", project=12)
-    gx.upload_project_file("pit_shell.glb", project=12, category="3D")
+    f = gx.upload_project_file("pit_shell.glb", project=12, category="3D")
+    f.id                                           # the new project file's id (0.3.9)
     gx.undo(r.write_id)                            # moves the upload to the Trash
 
 * Documents and photos are multipart POSTs to ``documents/`` / ``photos/`` on
@@ -198,7 +199,10 @@ class UploadsMixin:
         (a .glb / .gltf defaults to 3D, .zip to ZP, .gpkg to GP; a raster needs
         one: DM DEM, MG magnetics, GV gravity, GL geology, ST satellite …).
         Raises :class:`StorageUnreachable` (after aborting) when the storage
-        host cannot be reached from here."""
+        host cannot be reached from here. Returns the commit's
+        :class:`geodb.WriteResult`: the new file's id is ``result.id``
+        (``result.file_id``; 0.3.9), the one a later write names (a
+        ``MeshLayer``'s ``project_file``) or ``project-files/{id}/`` reads."""
         import requests
         from .writes import WriteResult
         path = os.fspath(path)
