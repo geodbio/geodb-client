@@ -498,7 +498,8 @@ pytest                     # unit tests (mocked transport)
 GEODB_TEST_BASE_URL=http://localhost:8001 GEODB_TEST_TOKEN=gdbg_... pytest tests/test_integration.py
 ```
 
-Apache-2.0. Version 0.3.9 (protocol 0.3): 0.3.9 adds the constraint methods
+Apache-2.0. Version 0.3.10 (protocol 0.3): 0.3.10 lets `write()` and `validate()` take `set=` as
+another name for `logging_set=`, as `validate_dataset` members do. 0.3.9 adds the constraint methods
 (`constraint_sets`, `constraints`, `create_constraint_set`, `add_constraints`, `update_constraints`,
 `retract_constraints`), the model-run methods (`model_runs`, `model_run`, `model_run_versions`,
 `file_model_run`, `update_model_run`, `download_model_run_file`, `model_run_package`), and `WriteResult.id` /

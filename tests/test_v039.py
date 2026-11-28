@@ -251,5 +251,5 @@ def test_model_run_package_downloads_the_zip_and_raises_typed_refusals(tmp_path)
     assert not (tmp_path / "q.zip").exists()
 
 
-def test_version_is_0_3_9():
-    assert geodb.__version__ == "0.3.9"
+def test_version_is_0_3_10():
+    assert geodb.__version__ == "0.3.10"

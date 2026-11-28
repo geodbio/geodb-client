@@ -40,7 +40,7 @@ from .uploads import StorageUnreachable
 from .writes import WriteResult
 from .modelling import DownloadHashMismatch
 
-__version__ = "0.3.9"
+__version__ = "0.3.10"
 
 __all__ = [
     "Client", "PROTOCOL_VERSION", "ProtocolVersionMismatch",
