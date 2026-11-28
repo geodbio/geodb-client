@@ -98,6 +98,19 @@ def test_validate_is_the_dry_run():
         result.undo()
 
 
+def test_set_is_the_bodys_own_name_for_logging_set():
+    """The records body names the set ``set``; an AI that wrote
+    ``validate(..., set=...)`` got a TypeError (signal #23630)."""
+    gx, s = client(FakeResponse(200, dict(WRITTEN, dry_run=True, write_id=None)),
+                   FakeResponse(200, WRITTEN))
+    gx.validate("DrillSample", [{"name": "S1"}], set="pXRF")
+    assert s.calls[0][2]["json"]["set"] == "pXRF"
+    gx.write("DrillSample", [{"name": "S1"}], set={"name": "new pass", "create": True})
+    assert s.calls[1][2]["json"]["set"] == {"name": "new pass", "create": True}
+    with pytest.raises(ValueError):
+        gx.write("DrillSample", [{"name": "S1"}], set="a", logging_set="b")
+
+
 def test_the_depth_unit_rides_on_the_body_only_when_stated():
     """0.3.8: the records gate converts a stated foot to stored metres; the client
     only carries the statement (never converts, never defaults it)."""

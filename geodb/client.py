@@ -775,7 +775,7 @@ class Client(UploadsMixin, DatasetsMixin, ModellingMixin):
 
     def write(self, model, rows, intent="create", *, logging_set=None, project=None,
               idempotency_key=None, dry_run=False, acknowledge=None, confirm=None,
-              layer=None, depth_units=None, elevation_units=None):
+              layer=None, depth_units=None, elevation_units=None, set=None):
         """Write ``rows`` (a list of dicts or a DataFrame) through the one gate.
 
         Every change to the user's geoDB is this ONE call (``POST /api/v2/
@@ -797,7 +797,9 @@ class Client(UploadsMixin, DatasetsMixin, ModellingMixin):
                 ``"set"``, for every set-aware family (lithology, alteration, …
                 and drill-sample sets alike): an existing set's name, or
                 ``{"name": "…", "create": True}`` for a new one. Required for
-                set-aware models; never guess it, ask the user.
+                set-aware models; never guess it, ask the user. ``set=`` is
+                the same argument under the body's own name (as
+                :meth:`export` takes it); send one of the two.
             project: the project the rows belong to (geoDB keeps no current
                 project; name it).
             idempotency_key: send one (e.g. a uuid you keep) to make a retry of
@@ -904,6 +906,11 @@ class Client(UploadsMixin, DatasetsMixin, ModellingMixin):
         ``"QCSample"``) also goes through this call: dry-run it and ask first,
         as for any change to existing records; it needs no confirm value.
         """
+        if set is not None:
+            if logging_set is not None and logging_set != set:
+                raise ValueError("send the set once: set= and logging_set= are the same "
+                                 "argument")
+            logging_set = set
         records = rows_from(rows)
         body = {"model": model, "intent": intent, "records": records,
                 "dry_run": bool(dry_run)}
