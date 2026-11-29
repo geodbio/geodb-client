@@ -117,7 +117,12 @@ os_trust_store=False)` opts out, and a `session=` you pass is used as it is
 | Call | Returns |
 |---|---|
 | **Records lane** — see the table list below | a `Paginated` iterator — iterate rows, or `.to_dataframe()`, or `.count()` (the list's own count; no extra request once read). Takes `project=`, `company=`, `scope=` (+ `set=` on interval tables) and filter kwargs (e.g. `gx.surveys(project=P, method="magnetics")`). |
-| `gx.assay_results(project=P)` · `gx.methods(company=C)` · `gx.laboratories(company=C)` | the flat assay table and the lookup tables it names by id. |
+| `gx.assay_results(project=P)` · `gx.methods(company=C)` · `gx.laboratories(company=C)` | the flat assay table and the lookup tables it names by id. `assay_results(set=<pass id or name>)` reads one sampling pass's values (0.3.11). |
+| `gx.readiness(project=P)` | whether the project is ready to model: `{ready, attention: [...], clear, skipped_checks}` (`project-health/?preset=readiness`, 0.3.11). |
+| `gx.modelling_samples(P, ["Au", "Cu"], merge_settings_id=M, source_type=None)` | compact flat sample rows for modelling (`id, hole, depth_from/to, xyz_from/to, values {El: v}, units`, and why a value is empty): ONE source per read (lab unless `source_type=` says otherwise); `.envelope` states `source_type`, `sources_used`, `source_defaulted`, `field_xrf_left_out`. Pages of up to 2,000 rows (fewer for more than 8 elements). 0.3.11. |
+| `gx.traces(project=P, include_trace=True)` | every hole's desurveyed trace in one paged read (`trace_data`, `geometry_wgs84`, `coordinate_frames`). 0.3.11. |
+| `gx.block_models(project=P)` | the block models of the project's 3D, metadata only (grid, attributes, the project file id to download). 0.3.11. |
+| `gx.fetch_terrain(P, data_source=None, dry_run=True, confirm=None)` · `gx.terrain_status(result)` | queue the project's terrain + imagery: the dry run states the area, source, size and what it replaces; after the user's yes resend with `dry_run=False, confirm=<dry run's "confirm">`, then poll `terrain_status` until `COMPLETED`. Needs the Manage Elevation right; not undoable. 0.3.11. |
 | `gx.stac()` | a `StacCatalog`: `.landing()`, `.collections()`, `.items(collection_id)` (yields `StacItem`), `.item(cid, iid)`. `StacItem.asset(key).download(path)`. |
 | `gx.export(model, format="geoparquet", include_assays=True, project=…, set=…)` | an `ExportJob` of ONE project's whole table, for analysis: `.wait()` then `.download(path)`. Formats: `geoparquet`, `parquet`, `csv`. Models: the `export()` column below. See **Waiting for an export**. |
 | `gx.project()` | the credential's context: its companies and projects (with set counts), whether it may write, its limits. |
@@ -253,6 +258,10 @@ are in feet say so with `depth_units="FT"` (`elevation_units=` only when elevati
 a different unit from depths); geoDB converts them, so never multiply yourself. Numbers
 copied from a read are metres. Leaving the unit out means metres. The dry run's `units`
 shows a few of your numbers as they will display, so show them to the user before writing.
+
+A row's own `length_units` is only a **label** and never converts a number: with no `depth_units`, a
+row labelled anything but `M` is refused (`units_conflict`). State the unit with `depth_units`; if a
+file states none, ask the user.
 
 | Call | Does |
 |---|---|
@@ -498,7 +507,10 @@ pytest                     # unit tests (mocked transport)
 GEODB_TEST_BASE_URL=http://localhost:8001 GEODB_TEST_TOKEN=gdbg_... pytest tests/test_integration.py
 ```
 
-Apache-2.0. Version 0.3.10 (protocol 0.3): 0.3.10 lets `write()` and `validate()` take `set=` as
+Apache-2.0. Version 0.3.11 (protocol 0.3): 0.3.11 adds the connector reads and the terrain fetch:
+`readiness()`, `modelling_samples()`, `traces()`, `block_models()`, `fetch_terrain()` +
+`terrain_status()`, and `set=` on `assay_results()` (one sampling pass's values); it also states in the
+docs that a row's `length_units` is a label and never converts (state units with `depth_units`). 0.3.10 lets `write()` and `validate()` take `set=` as
 another name for `logging_set=`, as `validate_dataset` members do. 0.3.9 adds the constraint methods
 (`constraint_sets`, `constraints`, `create_constraint_set`, `add_constraints`, `update_constraints`,
 `retract_constraints`), the model-run methods (`model_runs`, `model_run`, `model_run_versions`,

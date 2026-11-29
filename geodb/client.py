@@ -24,6 +24,7 @@ from .errors import (AuthError, BatchTooLarge, GeodbError, NotFoundError, APIErr
                      Throttled, WriteRefused, error_for, write_refused_for)
 from .datasets import DatasetsMixin
 from .modelling import ModellingMixin
+from .reads import ReadsMixin
 from .uploads import UploadsMixin
 from .writes import (WriteResult, batch_rows, idempotency_header, merge_batch_answers,
                      rows_from)
@@ -510,7 +511,7 @@ class ExportJob:
         return self._client._download(url, path, chunk_size=chunk_size)
 
 
-class Client(UploadsMixin, DatasetsMixin, ModellingMixin):
+class Client(UploadsMixin, DatasetsMixin, ModellingMixin, ReadsMixin):
     """A grant-scoped geoDB protocol client.
 
     Args:
@@ -692,7 +693,7 @@ class Client(UploadsMixin, DatasetsMixin, ModellingMixin):
 
     grant_context = project
 
-    def assay_results(self, project=None, *, company=None, scope=None, **filters):
+    def assay_results(self, project=None, *, company=None, scope=None, set=None, **filters):
         """The flat assay table — one row per sample × element × method, with
         the method, certificate and laboratory by id (join ``methods/``):
         ``gx.assay_results(project=12).to_dataframe()``. Takes the assay
@@ -703,9 +704,14 @@ class Client(UploadsMixin, DatasetsMixin, ModellingMixin):
         samples named (one, or a list sent comma-joined). Assays whose sample
         is in the Trash are withheld (the envelope's ``withheld``);
         ``include_trashed_samples="true"`` returns them, marked. A row's
-        ``data_warnings`` flag a value outside its method's limits."""
+        ``data_warnings`` flag a value outside its method's limits.
+        ``set=<id or exact name>`` reads only the values of the samples in
+        ONE sampling pass (``"all"``: no narrowing; a pass the key cannot
+        read is refused, listing those it can); the same ``set=`` narrows
+        ``export("assay_results", set=…)``."""
         return Paginated(self, "/assay-results/",
-                         read_params(filters, project=project, company=company, scope=scope),
+                         read_params(filters, project=project, company=company, scope=scope,
+                                     set=set),
                          page_size=2000)
 
     def record_counts(self, project):
@@ -830,7 +836,11 @@ class Client(UploadsMixin, DatasetsMixin, ModellingMixin):
                 lengths ARE IN, whatever unit the project displays. geoDB
                 stores metres and converts for you: never multiply them
                 yourself. A number copied from a read is ``"M"``. Not sent:
-                metres. The dry run's ``units`` shows a few of your numbers as
+                metres. A row's own ``length_units`` is only a LABEL and
+                never converts: with no ``depth_units`` a row labelled
+                other than ``"M"`` is refused ``units_conflict``; state the
+                unit with ``depth_units`` (ask the user when a file states
+                none). The dry run's ``units`` shows a few of your numbers as
                 they will display; show the user before writing.
             elevation_units: ``"M"`` or ``"FT"`` — only when the elevations are
                 in another unit than ``depth_units`` (they follow it otherwise).
