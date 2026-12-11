@@ -4,7 +4,8 @@ acts as a person (the user's own connected AI) and may write records.
 
     gx = geodb.Client(token=…)                     # e.g. a session_key from the connector
     r = gx.upload_document("report.pdf", project=12, category="RP", title="Q3 summary")
-    r.rows[0]["result"]["read"]                    # 'documents/345/' — read it back
+    r.id                                           # the new document's id
+    r.rows[0]["result"]["read"]                    # 'documents/345/' (a path string)
     gx.upload_document("lab_certificate.pdf", project=12,          # the lab's file,
                        attach_to={"model": "Certificate", "id": 412})  # on its certificate
     gx.upload_photo("outcrop.jpg", project=12, category="GN")
@@ -30,17 +31,21 @@ row, ``created`` or ``refused`` with ``reason_code`` + ``remedy``) and returns
 a ``write_id`` that ``undo`` reverses. HTTP 200 does not mean it landed: read
 the row's ``status`` (or call ``result.raise_for_refusals()``).
 
-A document or photo upload carries an ``Idempotency-Key`` (a fresh one per
-call, or the ``idempotency_key`` you pass). When the connection drops or the
+A document or photo upload carries an ``Idempotency-Key``: the ``idempotency_key``
+you pass, else one DERIVED from the project, the file name, the SHA-256 of the
+file's content and the ``attach_to`` target (0.3.12). Re-running a script after
+a crash therefore sends the same key for a file that already landed, and the
+server answers with the first upload's result instead of storing it again; a
+changed file (other content) or another project gets a new key. When the connection drops or the
 network edge times out (a large file can time out AFTER it landed), the client
 re-sends with the SAME key, and the server answers with the first upload's
 result instead of storing the file twice (0.3.4).
 """
 
+import hashlib
 import json
 import os
 import time
-import uuid
 
 from .writes import idempotency_header
 
@@ -72,6 +77,26 @@ def _read(path_or_bytes, file_name):
     path = os.fspath(path_or_bytes)
     with open(path, "rb") as fh:
         return file_name or os.path.basename(path), fh.read()
+
+
+_HASH_CHUNK = 1024 * 1024
+
+
+def _upload_key(kind, project, name, data, attach_to=None):
+    """The default Idempotency-Key of a document / photo upload: deterministic
+    from the target project, the file name, the SHA-256 of the content (hashed
+    in 1 MiB chunks) and the ``attach_to`` target, so a re-run sends the same
+    key for the same file. ``upload-<kind>-<64 hex>`` is 78 characters at most,
+    inside the server's limit that :func:`geodb.writes.idempotency_header`
+    enforces (a longer key would be hashed there anyway)."""
+    content = hashlib.sha256()
+    view = memoryview(data)
+    for start in range(0, len(view), _HASH_CHUNK):
+        content.update(view[start:start + _HASH_CHUNK])
+    target = json.dumps(attach_to, sort_keys=True, separators=(",", ":")) if attach_to else ""
+    ident = json.dumps([kind, str(project), name, content.hexdigest(), target],
+                       separators=(",", ":"))
+    return f"upload-{kind}-{hashlib.sha256(ident.encode('utf-8')).hexdigest()}"
 
 
 def _form(fields):
@@ -108,12 +133,12 @@ def _in_progress(resp):
 class UploadsMixin:
     """The upload helpers of :class:`geodb.Client`."""
 
-    def _upload(self, path, fields, file_field, name, data, idempotency_key=None):
+    def _upload(self, path, fields, file_field, name, data, idempotency_key):
         import requests
         from .writes import WriteResult
         from .errors import WriteRefused
         headers = self._headers()          # requests sets the multipart Content-Type
-        headers["Idempotency-Key"] = idempotency_header(idempotency_key or f"upload-{uuid.uuid4()}")
+        headers["Idempotency-Key"] = idempotency_header(idempotency_key)
         waits = list(_UPLOAD_RETRY_WAITS)
         while True:
             try:
@@ -151,12 +176,28 @@ class UploadsMixin:
         ``attach_to={"model": "Certificate", "id": <certificate id>}`` links
         it to that certificate in the same project — the laboratory's own
         file beside its job (0.3.5); the category then defaults to CT on the
-        server, so it may be left out. Without ``attach_to`` a category is
-        required. Read it back at ``result.rows[0]["result"]["read"]``."""
+server, so it may be left out. Without ``attach_to`` a category is
+        required.
+
+        The answer is a :class:`geodb.WriteResult`. The new document's id is
+        ``result.id`` (the same value as ``result.rows[0]["id"]``).
+        ``result.rows[0]["result"]["read"]`` is a read PATH string such as
+        ``'documents/345/'``, NOT a record: do not call ``.get`` on it.
+
+            r = gx.upload_document("report.pdf", project=12, category="RP")
+            doc_id = r.id                              # the new document's id
+            path = r.rows[0]["result"]["read"]         # 'documents/<id>/' (a string)
+
+        Without ``idempotency_key`` the key is derived from the project, the
+        file name, the SHA-256 of the content and ``attach_to``, so uploading
+        the same file again (a re-run after a crash) is answered with the
+        first upload's result, not stored twice. Pass ``idempotency_key`` to
+        choose your own (it wins)."""
         if category is None and attach_to is None:
             raise ValueError("category is required (the document type code, e.g. 'RP'), "
                              "unless attach_to names the certificate the file belongs to")
         name, data = _read(path_or_bytes, file_name)
+        idempotency_key = idempotency_key or _upload_key("document", project, name, data, attach_to)
         return self._upload("/documents/", {
             "project": project, "category": category, "file_name": name, "title": title,
             "author": author, "date": date, "description": description,
@@ -174,6 +215,7 @@ class UploadsMixin:
         :meth:`attach_drill_box_image`). The file name's extension must match
         the image's real format (a WebP named .jpg is refused)."""
         name, data = _read(path_or_bytes, file_name)
+        idempotency_key = idempotency_key or _upload_key("photo", project, name, data, attach_to)
         return self._upload("/photos/", {
             "project": project, "category": category, "description": description,
             "latitude": latitude, "longitude": longitude, "elevation": elevation,

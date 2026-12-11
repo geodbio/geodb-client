@@ -167,13 +167,56 @@ def _doc(tmp_path):
     return pdf
 
 
-def test_every_upload_carries_an_idempotency_key_fresh_per_call(tmp_path, no_wait):
+def _keys(s):
+    return [kw["headers"]["Idempotency-Key"] for _m, _u, kw in s.calls]
+
+
+def test_the_same_file_twice_sends_the_same_derived_key(tmp_path, no_wait):
     gx, s = _client(FakeResponse(200, _row()), FakeResponse(200, _row()))
     gx.upload_document(_doc(tmp_path), project=12, category="RP")
     gx.upload_document(_doc(tmp_path), project=12, category="RP")
-    keys = [kw["headers"]["Idempotency-Key"] for _m, _u, kw in s.calls]
-    assert all(k.startswith("upload-") for k in keys)
-    assert keys[0] != keys[1]
+    keys = _keys(s)
+    assert keys[0].startswith("upload-document-") and keys[0] == keys[1]
+    assert len(keys[0]) <= 255
+
+
+def test_different_content_project_name_or_target_changes_the_key(tmp_path, no_wait):
+    gx, s = _client(*[FakeResponse(200, _row()) for _ in range(5)])
+    gx.upload_document(b"one", project=12, category="RP", file_name="a.pdf")
+    gx.upload_document(b"two", project=12, category="RP", file_name="a.pdf")
+    gx.upload_document(b"one", project=13, category="RP", file_name="a.pdf")
+    gx.upload_document(b"one", project=12, category="RP", file_name="b.pdf")
+    gx.upload_document(b"one", project=12, file_name="a.pdf",
+                       attach_to={"model": "Certificate", "id": 4})
+    assert len(set(_keys(s))) == 5
+
+
+def test_an_explicit_key_wins_over_the_derived_one(tmp_path, no_wait):
+    gx, s = _client(FakeResponse(200, _row()))
+    gx.upload_document(_doc(tmp_path), project=12, category="RP", idempotency_key="mine-2")
+    assert _keys(s) == ["mine-2"]
+
+
+def test_a_large_file_is_hashed_in_chunks_and_a_photo_gets_a_derived_key(no_wait):
+    from geodb.uploads import _HASH_CHUNK
+    big = b"x" * (2 * _HASH_CHUNK + 5)
+    gx, s = _client(FakeResponse(200, _row()), FakeResponse(200, _row()))
+    gx.upload_photo(big, project=1, file_name="a.jpg")
+    gx.upload_photo(big, project=1, file_name="a.jpg")
+    k = _keys(s)
+    assert k[0] == k[1] and k[0].startswith("upload-photo-")
+
+
+def test_the_docstring_example_matches_the_answer(tmp_path):
+    gx, _s = _client(FakeResponse(200, {
+        "model": "Document", "write_id": "w1", "summary": {"created": 1},
+        "rows": [{"index": 0, "status": "created", "id": 345,
+                  "result": {"read": "documents/345/"}}]}))
+    r = gx.upload_document(_doc(tmp_path), project=12, category="RP")
+    assert r.id == r.rows[0]["id"] == 345
+    assert isinstance(r.rows[0]["result"]["read"], str)
+    assert r.rows[0]["result"]["read"] == "documents/345/"
+    assert "result.id" in gx.upload_document.__doc__
 
 
 def test_an_edge_timeout_is_re_sent_under_the_same_key(tmp_path, no_wait):

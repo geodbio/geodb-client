@@ -507,7 +507,7 @@ pytest                     # unit tests (mocked transport)
 GEODB_TEST_BASE_URL=http://localhost:8001 GEODB_TEST_TOKEN=gdbg_... pytest tests/test_integration.py
 ```
 
-Apache-2.0. Version 0.3.11 (protocol 0.3): 0.3.11 adds the connector reads and the terrain fetch:
+Apache-2.0. Version 0.3.12 (protocol 0.3): 0.3.12 makes the default Idempotency-Key of `upload_document` / `upload_photo` deterministic (project + file name + content SHA-256 + `attach_to`), so re-running a script after a crash does not store a file twice, and documents that `result.id` is the new document's id while `rows[0]["result"]["read"]` is a read path string. 0.3.11 adds the connector reads and the terrain fetch:
 `readiness()`, `modelling_samples()`, `traces()`, `block_models()`, `fetch_terrain()` +
 `terrain_status()`, and `set=` on `assay_results()` (one sampling pass's values); it also states in the
 docs that a row's `length_units` is a label and never converts (state units with `depth_units`). 0.3.10 lets `write()` and `validate()` take `set=` as
