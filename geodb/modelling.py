@@ -91,6 +91,52 @@ def _run_record(manifest, recipe, recipe_name, log):
 class ModellingMixin:
     """Constraints and model runs on :class:`geodb.Client`."""
 
+    # ── Modelling inputs ───────────────────────────────────────────────────
+    def model_contacts(self, family, project=None, *, units=None, set=None, table=None,
+                       holes=None, orientations=True):
+        """Where each hole enters and leaves chosen units of ONE logging set —
+        ``GET /api/v2/model-contacts/``. ``family``: ``lithology``,
+        ``formation``, ``alteration``, ``mineralization``, ``veins`` or
+        ``custom_intervals`` (with ``table=``). ``units`` / ``holes``: names
+        or ids (lists). Answers ``contacts`` (``hole``, ``unit``, ``depth`` in
+        metres, ``xyz`` in the ``frame``, ``side``: ``hanging_wall`` = the
+        unit's top going down-hole, ``footwall`` = its base), ``gaps`` and
+        ``open_ends`` (not contacts), ``overlaps``, ``counts`` and, unless
+        ``orientations=False``, the drill-structure ``orientations``
+        (``planes`` and ``lines``: ``as_logged``, ``derived_from_core``,
+        the measured angles and the hole's direction)."""
+        params = {"family": family}
+        for key, value in (("project_id", project), ("set", set), ("table", table)):
+            if value is not None:
+                params[key] = value
+        for key, value in (("units", units), ("holes", holes)):
+            if value:
+                params[key] = ",".join(str(v) for v in value)
+        if not orientations:
+            params["orientations"] = "false"
+        return self._get("/model-contacts/", params=params)
+
+    def structural_model_inputs(self, project=None, *, family=None, units=None, set=None,
+                                table=None, holes=None, tables=None):
+        """A project's structural model inputs, one table per LoopStructural
+        ``ProcessInputData`` input — ``GET /api/v2/structural-model-inputs/``.
+        ``tables`` (keyed by name; ``engine_map`` says what each feeds):
+        ``contacts`` (needs ``family``, as :meth:`model_contacts`),
+        ``contact_orientations``, ``lineations``, ``fault_locations``,
+        ``fault_orientations``, ``fault_properties`` (``not_stated`` names what
+        a fault does not state), ``fault_edges``, ``relations``, ``folds``,
+        ``unconformities``, ``other_features``. ``tables=`` reads only those.
+        Every tied row says who tied it (``assigned_by``)."""
+        params = {}
+        for key, value in (("project_id", project), ("family", family), ("set", set),
+                           ("table", table)):
+            if value is not None:
+                params[key] = value
+        for key, value in (("units", units), ("holes", holes), ("tables", tables)):
+            if value:
+                params[key] = ",".join(str(v) for v in value)
+        return self._get("/structural-model-inputs/", params=params or None)
+
     # ── Constraints ────────────────────────────────────────────────────────
     def constraint_sets(self, project=None, *, set=None):
         """A project's interpretation constraint sets — ``GET /api/v2/

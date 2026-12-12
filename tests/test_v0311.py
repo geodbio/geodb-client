@@ -36,7 +36,7 @@ def _client(*payloads):
 
 
 def test_version():
-    assert geodb.__version__ == "0.3.13"
+    assert geodb.__version__ == "0.3.14"
 
 
 def test_readiness_asks_for_the_preset():
