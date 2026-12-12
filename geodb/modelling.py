@@ -96,12 +96,50 @@ def _comma_list(value):
     return ",".join(str(v) for v in value)
 
 
+def _merge_hole_pages(first, later):
+    """Pages of a modelling-input read (paged over holes, whole holes per
+    page) → one answer: every list is joined in page order (also inside
+    ``orientations``, ``tables``, ``contacts_source``), ``counts`` summed,
+    ``page_holes`` joined; the project-level rest is the first page's."""
+    def join(into, page):
+        for key, value in page.items():
+            mine = into.get(key)
+            if isinstance(value, list) and isinstance(mine, list):
+                mine.extend(value)
+            elif key == "counts" and isinstance(value, dict) and isinstance(mine, dict):
+                for name, n in value.items():
+                    if isinstance(n, (int, float)) and isinstance(mine.get(name), (int, float)):
+                        mine[name] += n
+            elif isinstance(value, dict) and isinstance(mine, dict) and key in (
+                    "orientations", "tables", "contacts_source"):
+                join(mine, value)
+    for page in later:
+        join(first, page)
+    first["next"] = first["previous"] = None
+    return first
+
+
 class ModellingMixin:
     """Constraints and model runs on :class:`geodb.Client`."""
 
     # ── Modelling inputs ───────────────────────────────────────────────────
+    def _hole_paged(self, path, params, limit, offset):
+        """One page when ``limit`` / ``offset`` is given, else every page
+        joined (the read pages over holes; :func:`_merge_hole_pages`)."""
+        if limit is not None or offset is not None:
+            for key, value in (("limit", limit), ("offset", offset)):
+                if value is not None:
+                    params[key] = int(value)
+            return self._get(path, params=params)
+        first = self._get(path, params=params)
+        pages, data = [], first
+        while data.get("next") and data.get("page_holes"):
+            data = self._get(path, params=dict(params, offset=data.get("offset", 0) + len(data["page_holes"])))
+            pages.append(data)
+        return _merge_hole_pages(first, pages)
+
     def model_contacts(self, family, project=None, *, units=None, set=None, table=None,
-                       holes=None, orientations=True):
+                       holes=None, orientations=True, limit=None, offset=None):
         """Where each hole enters and leaves chosen units of ONE logging set —
         ``GET /api/v2/model-contacts/``. ``family``: ``lithology``,
         ``formation``, ``alteration``, ``mineralization``, ``veins`` or
@@ -112,7 +150,10 @@ class ModellingMixin:
         ``open_ends`` (not contacts), ``overlaps``, ``counts`` and, unless
         ``orientations=False``, the drill-structure ``orientations``
         (``planes`` and ``lines``: ``as_logged``, ``derived_from_core``,
-        the measured angles and the hole's direction)."""
+        the measured angles and the hole's direction). The read is paged over
+        holes (``count`` = every hole it serves): by default every page is
+        read and joined; ``limit`` (holes, at most 50) / ``offset`` read ONE
+        page (``next`` / ``previous``). Filtering by ``holes`` reads less."""
         params = {"family": family}
         for key, value in (("project_id", project), ("set", set), ("table", table)):
             if value is not None:
@@ -122,10 +163,10 @@ class ModellingMixin:
                 params[key] = _comma_list(value)
         if not orientations:
             params["orientations"] = "false"
-        return self._get("/model-contacts/", params=params)
+        return self._hole_paged("/model-contacts/", params, limit, offset)
 
     def structural_model_inputs(self, project=None, *, family=None, units=None, set=None,
-                                table=None, holes=None, tables=None):
+                                table=None, holes=None, tables=None, limit=None, offset=None):
         """A project's structural model inputs, one table per LoopStructural
         ``ProcessInputData`` input — ``GET /api/v2/structural-model-inputs/``.
         ``tables`` (keyed by name; ``engine_map`` says what each feeds):
@@ -134,7 +175,9 @@ class ModellingMixin:
         ``fault_orientations``, ``fault_properties`` (``not_stated`` names what
         a fault does not state), ``fault_edges``, ``relations``, ``folds``,
         ``unconformities``, ``other_features``. ``tables=`` reads only those.
-        Every tied row says who tied it (``assigned_by``)."""
+        Every tied row says who tied it (``assigned_by``). Paged over holes
+        like :meth:`model_contacts` (every page joined unless ``limit`` /
+        ``offset``); the project-level rows come with the first page."""
         params = {}
         for key, value in (("project_id", project), ("family", family), ("set", set),
                            ("table", table)):
@@ -143,7 +186,7 @@ class ModellingMixin:
         for key, value in (("units", units), ("holes", holes), ("tables", tables)):
             if value:
                 params[key] = _comma_list(value)
-        return self._get("/structural-model-inputs/", params=params or None)
+        return self._hole_paged("/structural-model-inputs/", params, limit, offset)
 
     # ── Constraints ────────────────────────────────────────────────────────
     def constraint_sets(self, project=None, *, set=None):
