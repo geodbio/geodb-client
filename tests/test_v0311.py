@@ -36,7 +36,7 @@ def _client(*payloads):
 
 
 def test_version():
-    assert geodb.__version__ == "0.3.12"
+    assert geodb.__version__ == "0.3.13"
 
 
 def test_readiness_asks_for_the_preset():
@@ -171,3 +171,25 @@ def test_block_models_one_model():
     gx, s = _client({"block_models": [], "next": None})
     assert gx.block_models(12, id=3) == []
     assert s.calls[0][2]["id"] == 3
+
+
+def test_modelling_samples_takes_fields_as_a_list_or_string():
+    gx, s = _client({"count": 0, "next": None, "results": []})
+    list(gx.modelling_samples(12, ["Au"], merge_settings_id=4, fields=["name", "values"]))
+    assert s.calls[0][2]["fields"] == "name,values"
+    gx, s = _client({"count": 0, "next": None, "results": []})
+    list(gx.modelling_samples(12, ["Au"], merge_settings_id=4, fields="name"))
+    assert s.calls[0][2]["fields"] == "name"
+    gx, s = _client({"count": 0, "next": None, "results": []})
+    list(gx.modelling_samples(12, ["Au"], merge_settings_id=4))
+    assert "fields" not in s.calls[0][2]
+
+
+def test_the_drill_reads_take_fields():
+    for method in ("samples", "lithology", "structures", "rqd"):
+        gx, s = _client({"count": 0, "next": None, "results": []})
+        list(getattr(gx, method)(project=12, fields=("depth_from", "depth_to")))
+        assert s.calls[0][2]["fields"] == "depth_from,depth_to", method
+        assert "fields=" in getattr(gx, method).__doc__
+    gx, _ = _client()
+    assert "fields=" not in gx.collars.__doc__

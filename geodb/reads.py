@@ -66,7 +66,7 @@ class ReadsMixin:
 
     # ── The compact modelling sample read ──────────────────────────────────
     def modelling_samples(self, project, elements, merge_settings_id=None, source_type=None, *,
-                          assay_config_id=None, set=None, **filters):
+                          assay_config_id=None, set=None, fields=None, **filters):
         """Drill samples as flat modelling rows —
         ``GET /api/v2/drill-samples/?shape=modelling&elements=…``. Each row:
         ``id``, ``name``, ``hole``, ``depth_from``, ``depth_to``,
@@ -84,7 +84,11 @@ class ReadsMixin:
         how to read them). Pages up to the server's page size (2,000 rows for
         up to 8 elements, smaller for more: ``limit_clamped``); iterate for
         all rows, or ``.to_dataframe()``. A set with several passes: name one
-        with ``set=``. Depths are metres."""
+        with ``set=``. ``fields=["name", "values"]`` (or a comma string) returns only
+        those columns, named as the rows name them (``id`` is always kept): a
+        smaller page, and ``values`` left out is not computed (then the
+        envelope states no ``sources_used``). An unknown name is refused with
+        the columns the read has. Depths are metres."""
         params = {"shape": "modelling", "elements": _elements(elements)}
         if merge_settings_id is not None:
             params["merge_settings_id"] = merge_settings_id
@@ -92,6 +96,8 @@ class ReadsMixin:
             params["assay_config_id"] = assay_config_id
         if source_type is not None:
             params["source_type"] = source_type
+        if fields is not None:
+            filters["fields"] = fields
         params.update(filters)
         from .client import Paginated, read_params
         return Paginated(self, "/drill-samples/",

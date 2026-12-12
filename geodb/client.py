@@ -1155,7 +1155,7 @@ class Client(UploadsMixin, DatasetsMixin, ModellingMixin, ReadsMixin):
 
 #: The list filters that take several values. The server reads ONE comma
 #: list (``name=A,B``); a repeated parameter would be read as its last value.
-_MULTI_VALUE_FILTERS = ("name", "bhid")
+_MULTI_VALUE_FILTERS = ("name", "bhid", "fields")
 #: (Module level: inside read_params ``set`` is the set= parameter.)
 _SEVERAL = (list, tuple, set, frozenset)
 
@@ -1223,6 +1223,18 @@ TABLES = (
 )
 
 
+#: The lists whose rows a grant key may narrow to chosen columns (``fields=``,
+#: protocol 0.3: the drill samples and the downhole lists).
+_FIELDS_SELECTABLE = frozenset({
+    "/drill-samples/", "/drill-lithologies/", "/drill-alterations/", "/drill-mineralizations/",
+    "/drill-veins/", "/drill-rqds/", "/drill-spectral-intervals/", "/drill-custom-intervals/",
+    "/drill-structures/"})
+
+_FIELDS_DOC = (" ``fields=[\"name\", \"depth_from\"]`` (or a comma string) returns only those "
+               "columns, named as a row you already read names them (``id`` is always kept): "
+               "a smaller, faster page, and a column left out that costs work is not computed. "
+               "An unknown name is refused with the columns the read has.")
+
 #: The lists that take ``include_trashed`` (the server's reference reads,
 #: ``api/trash_read.TRASH_READ_MODELS``, that this client lists).
 _TRASH_READABLE = frozenset({"/drill-collars/", "/methods/", "/laboratories/"})
@@ -1234,8 +1246,12 @@ _PAGE_SIZE = {"/drill-samples/": 2000}
 
 def _list_method(name, path, sets, what):
     page_size = _PAGE_SIZE.get(path, 500)
+    selectable = path in _FIELDS_SELECTABLE
     if sets:
-        def method(self, project=None, *, company=None, scope=None, set=None, **filters):
+        def method(self, project=None, *, company=None, scope=None, set=None, fields=None,
+                   **filters):
+            if fields is not None:
+                filters["fields"] = fields
             return Paginated(self, path, read_params(
                 filters, project=project, company=company, scope=scope, set=set),
                 page_size=page_size)
@@ -1243,7 +1259,9 @@ def _list_method(name, path, sets, what):
                  '``set=<id or name>`` or read them all with ``set="all"`` (each row '
                  'says its ``set_id`` / ``set_name``).')
     else:
-        def method(self, project=None, *, company=None, scope=None, **filters):
+        def method(self, project=None, *, company=None, scope=None, fields=None, **filters):
+            if fields is not None:
+                filters["fields"] = fields
             return Paginated(self, path, read_params(
                 filters, project=project, company=company, scope=scope),
                 page_size=page_size)
@@ -1254,7 +1272,8 @@ def _list_method(name, path, sets, what):
                       f"project (needed when the key reads several); "
                       f"``scope=\"company\", company=…`` reads one company's."
                       + extra + _KEY_FILTERS_DOC
-                      + (_TRASH_DOC if path in _TRASH_READABLE else ""))
+                      + (_TRASH_DOC if path in _TRASH_READABLE else "")
+                      + (_FIELDS_DOC if selectable else ""))
     return method
 
 
