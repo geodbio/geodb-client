@@ -88,6 +88,14 @@ def _run_record(manifest, recipe, recipe_name, log):
     return record
 
 
+def _comma_list(value):
+    """A list parameter: a string (or one id) is sent as given, never split
+    into its characters; a list is joined with commas."""
+    if isinstance(value, (str, int)):
+        return str(value)
+    return ",".join(str(v) for v in value)
+
+
 class ModellingMixin:
     """Constraints and model runs on :class:`geodb.Client`."""
 
@@ -98,7 +106,7 @@ class ModellingMixin:
         ``GET /api/v2/model-contacts/``. ``family``: ``lithology``,
         ``formation``, ``alteration``, ``mineralization``, ``veins`` or
         ``custom_intervals`` (with ``table=``). ``units`` / ``holes``: names
-        or ids (lists). Answers ``contacts`` (``hole``, ``unit``, ``depth`` in
+        or ids (a list, or one comma-separated string). Answers ``contacts`` (``hole``, ``unit``, ``depth`` in
         metres, ``xyz`` in the ``frame``, ``side``: ``hanging_wall`` = the
         unit's top going down-hole, ``footwall`` = its base), ``gaps`` and
         ``open_ends`` (not contacts), ``overlaps``, ``counts`` and, unless
@@ -111,7 +119,7 @@ class ModellingMixin:
                 params[key] = value
         for key, value in (("units", units), ("holes", holes)):
             if value:
-                params[key] = ",".join(str(v) for v in value)
+                params[key] = _comma_list(value)
         if not orientations:
             params["orientations"] = "false"
         return self._get("/model-contacts/", params=params)
@@ -134,7 +142,7 @@ class ModellingMixin:
                 params[key] = value
         for key, value in (("units", units), ("holes", holes), ("tables", tables)):
             if value:
-                params[key] = ",".join(str(v) for v in value)
+                params[key] = _comma_list(value)
         return self._get("/structural-model-inputs/", params=params or None)
 
     # ── Constraints ────────────────────────────────────────────────────────

@@ -27,3 +27,12 @@ def test_structural_model_inputs_names_its_tables():
     _method, url, params = s.calls[0]
     assert url.endswith("/api/v2/structural-model-inputs/")
     assert params == {"project_id": 7, "tables": "fault_orientations,fault_edges"}
+
+
+def test_a_string_is_never_split_into_letters():
+    c, s = _client({"contacts": []}, {"tables": {}})
+    c.model_contacts("lithology", units="Granite", holes=17)
+    assert s.calls[0][2]["units"] == "Granite"
+    assert s.calls[0][2]["holes"] == "17"
+    c.structural_model_inputs(tables="folds")
+    assert s.calls[1][2]["tables"] == "folds"
