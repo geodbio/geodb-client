@@ -444,9 +444,16 @@ again = done.rehearse_rest()        # after a stop: rehearse what is left (same 
   warning, not just the counts, and get the user's yes before `plan.write()`.
 - **Members** are DataFrames (written as UTF-8 CSV: the header is exactly the columns, a missing
   value is an empty cell, an id stays the characters it was), CSV paths, or
-  `{"data" | "path" | "document", "intent"?, "set"?}` (`document`: an upload made earlier, by id).
+  `{"data" | "path" | "document", "intent"?, "set"?, "depth_units"?, "elevation_units"?}`
+  (`document`: an upload made earlier, by id).
   Each is uploaded as a document (category OT); an upload no completed write uses goes to the
   Trash after 7 days.
+- **Units**: state the unit of any file with depths or elevations. `depth_units="M"` or `"FT"` is the
+  unit the numbers ARE IN (geoDB stores metres and converts), `elevation_units` only when elevations
+  differ. On a member it is that file's unit; on the call
+  (`gx.validate_dataset(12, members, depth_units="FT")`) it is the unit of every member that does not
+  state its own. Not stated means metres: when a file does not say, ask. `plan.write()` takes no
+  unit, the approved plan carries them.
 - **A large dataset runs in the background**: the rehearsal (and the write, and a large undo) is
   polled the way exports are — the server's `Retry-After`, `on_progress(job)` with `job.kind`
   (rehearsal · write · undo), `job.member` of `job.members`, `job.model`, `job.rows_done`,
@@ -507,7 +514,7 @@ pytest                     # unit tests (mocked transport)
 GEODB_TEST_BASE_URL=http://localhost:8001 GEODB_TEST_TOKEN=gdbg_... pytest tests/test_integration.py
 ```
 
-Apache-2.0. Version 0.3.14 (protocol 0.3): 0.3.14 adds `model_contacts()` (where each hole enters and leaves chosen units of one logging set, with the drill-structure orientations, in the modelling frame) and `structural_model_inputs()` (one table per LoopStructural input). 0.3.13 adds `fields=` (only the columns you name; `id` is always kept) to `modelling_samples()`, `samples()` and the downhole interval lists, so a pull for modelling is a smaller, faster page; the server refuses an unknown name with the columns the read has. 0.3.12 makes the default Idempotency-Key of `upload_document` / `upload_photo` deterministic (project + file name + content SHA-256 + `attach_to`), so re-running a script after a crash does not store a file twice, and documents that `result.id` is the new document's id while `rows[0]["result"]["read"]` is a read path string. 0.3.11 adds the connector reads and the terrain fetch:
+Apache-2.0. Version 0.3.15 (protocol 0.3): 0.3.15 lets `validate_dataset()` state the unit a file's depths and elevations are in, `depth_units` / `elevation_units` on a member or on the call (it refused them before, though the server took them on a member). 0.3.14 adds `model_contacts()` (where each hole enters and leaves chosen units of one logging set, with the drill-structure orientations, in the modelling frame) and `structural_model_inputs()` (one table per LoopStructural input). 0.3.13 adds `fields=` (only the columns you name; `id` is always kept) to `modelling_samples()`, `samples()` and the downhole interval lists, so a pull for modelling is a smaller, faster page; the server refuses an unknown name with the columns the read has. 0.3.12 makes the default Idempotency-Key of `upload_document` / `upload_photo` deterministic (project + file name + content SHA-256 + `attach_to`), so re-running a script after a crash does not store a file twice, and documents that `result.id` is the new document's id while `rows[0]["result"]["read"]` is a read path string. 0.3.11 adds the connector reads and the terrain fetch:
 `readiness()`, `modelling_samples()`, `traces()`, `block_models()`, `fetch_terrain()` +
 `terrain_status()`, and `set=` on `assay_results()` (one sampling pass's values); it also states in the
 docs that a row's `length_units` is a label and never converts (state units with `depth_units`). 0.3.10 lets `write()` and `validate()` take `set=` as

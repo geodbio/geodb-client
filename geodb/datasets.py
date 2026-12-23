@@ -51,7 +51,12 @@ DATASET_MODEL = "Dataset"
 #: The intents a dataset is landed by (plan §6.9: never update / retract).
 INTENTS = ("create", "upsert")
 #: The keys a member given as a dict may carry.
-_MEMBER_SPEC_KEYS = frozenset({"data", "path", "document", "intent", "set"})
+_MEMBER_SPEC_KEYS = frozenset({"data", "path", "document", "intent", "set",
+                               "depth_units", "elevation_units"})
+#: The unit a member FILE's depths / elevations are in, sent as written: the
+#: server converts and judges it (its ``MEMBER_UNIT_KEYS``; a dataset request
+#: takes a unit on a member only, and the signed plan carries it into the write).
+_MEMBER_UNIT_KEYS = ("depth_units", "elevation_units")
 _JOB_INFLIGHT = ("queued", "running")
 _JOB_FAILED = ("error", "failed", "cancelled", "canceled")
 #: The refusals whose remedy is "send the same request again in a minute"
@@ -152,12 +157,14 @@ def member_csv(frame):
 
 
 # ── The member specs → uploads ───────────────────────────────────────────────
-def _member_specs(members):
+def _member_specs(members, **call_units):
     """``{model: value}`` → ``[(model, spec)]``, every value checked BEFORE any
     upload. A value is a DataFrame (or a list of dicts), a path to a CSV
     file, CSV bytes, or a dict ``{"data" | "path" | "document", "intent"?,
-    "set"?}`` (``"document"``: a member file this connection uploaded
-    earlier, by the id its upload returned)."""
+    "set"?, "depth_units"?, "elevation_units"?}`` (``"document"``: a member
+    file this connection uploaded earlier, by the id its upload returned).
+    ``call_units``: the units given on the call, for each member that does
+    not state its own."""
     if not isinstance(members, dict) or not members:
         raise ValueError("members maps each record type to its rows: "
                          "{\"Method\": methods_df, \"Assay\": assays_df}")
@@ -169,7 +176,8 @@ def _member_specs(members):
         unknown = sorted(set(spec) - _MEMBER_SPEC_KEYS)
         if unknown:
             raise ValueError(f"member {model}: no key(s) {', '.join(unknown)} (a member is "
-                             f"{{'data' | 'path' | 'document', 'intent'?, 'set'?}})")
+                             f"{{'data' | 'path' | 'document', 'intent'?, 'set'?, "
+                             f"'depth_units'?, 'elevation_units'?}})")
         sources = [k for k in ("data", "path", "document") if spec.get(k) is not None]
         if len(sources) != 1:
             raise ValueError(f"member {model}: give exactly one of data (a DataFrame), path "
@@ -178,6 +186,13 @@ def _member_specs(members):
             spec["path"] = spec.pop("data")
         if spec.get("intent") is not None and spec["intent"] not in INTENTS:
             raise ValueError(f"member {model}: intent is one of {INTENTS}, not {spec['intent']!r}")
+        for key in _MEMBER_UNIT_KEYS:
+            if spec.get(key) is None:
+                spec[key] = call_units.get(key)
+            if isinstance(spec[key], str) and not spec[key].strip():
+                # The server reads an empty unit as "not stated", which is metres.
+                raise ValueError(f"member {model}: {key} is blank; give the unit the file is in "
+                                 f"(\"M\" or \"FT\"), or leave it out to have it read as metres")
         out.append((model, spec))
     return out
 
@@ -745,7 +760,8 @@ class DatasetsMixin:
                          qc_mapping=None, on_progress=None, poll_seconds=None,
                          timeout=3 * 3600, stall_timeout=900, busy_retries=3,
                          idempotency_key=None, restart_interrupted=1,
-                         project_busy_retries=PROJECT_BUSY_RETRIES):
+                         project_busy_retries=PROJECT_BUSY_RETRIES,
+                         depth_units=None, elevation_units=None):
         """Rehearse a whole DATASET — several record types that depend on one
         another (new laboratories, methods with their detection limits,
         certificates, QC samples, and the assays, samples or logging rows that
@@ -755,14 +771,24 @@ class DatasetsMixin:
         ``members`` maps each record type to its rows: a pandas DataFrame (its
         columns are the record type's field names, as ``describe(model)`` lists
         them; empty cells are "not sent"), a path to a UTF-8 CSV, or a dict
-        ``{"data" | "path" | "document", "intent"?, "set"?}`` (``document``:
-        a member file this connection uploaded earlier, by its id). One member
+        ``{"data" | "path" | "document", "intent"?, "set"?, "depth_units"?,
+        "elevation_units"?}`` (``document``: a member file this connection
+        uploaded earlier, by its id). One member
         per record type; the server puts them in load order, so a parent in
         one member EXISTS when its children are checked. Each member is
         uploaded as a document (category OT; an upload no completed write
         uses goes to the Trash after 7 days), then ONE rehearsal names them.
         ``intent`` is ``"create"`` (never overwrites) or ``"upsert"``;
-        ``acknowledge`` and ``qc_mapping`` are as for ``write``. A large
+        ``acknowledge`` and ``qc_mapping`` are as for ``write``.
+
+        **State the unit of any file with depths or elevations:**
+        ``depth_units`` is ``"M"`` or ``"FT"``, the unit the numbers ARE IN
+        (geoDB stores metres and converts: never multiply them yourself), and
+        ``elevation_units`` only when the elevations are in another unit. On a
+        member it is that file's unit; on the call it is the unit of every
+        member that does not state its own. Not stated: read as metres. When a
+        file does not say, ask the user. ``plan.write()`` takes no unit: the
+        approved plan carries them. A large
         dataset runs in the background: the wait follows the server's
         ``Retry-After`` and calls ``on_progress(job)``.
 
@@ -785,7 +811,8 @@ class DatasetsMixin:
         again once (``restart_interrupted``), with a warning."""
         if intent not in INTENTS:
             raise ValueError(f"a dataset is landed by one of {INTENTS}, not {intent!r}")
-        specs = _member_specs(members)                    # all checked before any upload
+        specs = _member_specs(members, depth_units=depth_units,          # all checked before
+                              elevation_units=elevation_units)           # any upload
         entries = []
         for model, spec in specs:
             if spec.get("document") is not None:
@@ -800,6 +827,7 @@ class DatasetsMixin:
                 entry["intent"] = spec["intent"]
             if "set" in spec:
                 entry["set"] = spec["set"]
+            entry.update({k: spec[k] for k in _MEMBER_UNIT_KEYS if spec[k] is not None})
             entries.append(entry)
         body = {"model": DATASET_MODEL, "intent": intent, "project": project, "dry_run": True,
                 "dataset": {"members": entries}}

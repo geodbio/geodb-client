@@ -252,4 +252,4 @@ def test_model_run_package_downloads_the_zip_and_raises_typed_refusals(tmp_path)
 
 
 def test_version_is_0_3_12():
-    assert geodb.__version__ == "0.3.14"
+    assert geodb.__version__ == "0.3.15"

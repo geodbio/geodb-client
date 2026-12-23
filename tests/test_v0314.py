@@ -8,7 +8,7 @@ from test_v0311 import _client
 
 
 def test_version():
-    assert geodb.__version__ == "0.3.14"
+    assert geodb.__version__ == "0.3.15"
 
 
 def test_model_contacts_sends_one_set_and_lists_as_commas():
